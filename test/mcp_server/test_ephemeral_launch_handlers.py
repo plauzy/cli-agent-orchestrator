@@ -118,7 +118,17 @@ def launch_http(release_runtime, monkeypatch):
         # Match requests' wire encoding (httpx stringifies str Enums differently).
         if kwargs.get("params") is not None:
             kwargs["params"] = {k: getattr(v, "value", v) for k, v in kwargs["params"].items()}
-        return client.request(method, path, **kwargs)
+        response = client.request(method, path, **kwargs)
+        if response.status_code >= 500:
+            # The orchestration layer folds a 5xx into a generic "ephemeral
+            # launch failed (500)", so surface the server's own detail; pytest
+            # prints captured stderr only when the test fails.
+            print(
+                f"launch_http {method.upper()} {path} -> {response.status_code}: "
+                f"{response.text[:4000]}",
+                file=sys.stderr,
+            )
+        return response
 
     for method in ["get", "post", "delete"]:
         monkeypatch.setattr(
