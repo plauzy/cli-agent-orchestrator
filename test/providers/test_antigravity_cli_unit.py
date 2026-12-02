@@ -329,7 +329,7 @@ def _replay_startup(fixture: str, chunk: int, *, arm_on_trust_picker: bool) -> T
         return sm._last_status["t1"]
 
 
-@pytest.mark.parametrize("chunk", [64, 512, 4096])
+@pytest.mark.parametrize("chunk", [pytest.param(64, marks=pytest.mark.no_cover), 512, 4096])
 def test_recorded_startup_with_stale_processing_rows_reaches_idle(chunk):
     """Run 2: stale "Generating..." / "esc to cancel" rows, agy idle on screen."""
     data = _read_raw_fixture("agy_init_stale_processing.txt")
@@ -345,7 +345,7 @@ def test_recorded_startup_with_stale_processing_rows_reaches_idle(chunk):
     assert status == TerminalStatus.IDLE
 
 
-@pytest.mark.parametrize("chunk", [64, 512, 4096])
+@pytest.mark.parametrize("chunk", [pytest.param(64, marks=pytest.mark.no_cover), 512, 4096])
 def test_recorded_startup_after_trust_picker_reaches_idle(chunk):
     """Run 1: the trust picker's "↑/↓ Navigate" / "enter Confirm" rows were
     accepted, then agy reached its idle prompt."""
@@ -414,7 +414,7 @@ def _bottom_rows(sm) -> list:
     return [ln.rstrip() for ln in (lines or []) if ln.strip()][-12:]
 
 
-@pytest.mark.parametrize("chunk", [64, 512, 4096])
+@pytest.mark.parametrize("chunk", [pytest.param(64, marks=pytest.mark.no_cover), 512, 4096])
 def test_recorded_turn_end_leaves_no_working_footer_row_and_reads_completed(chunk):
     data = _read_raw_fixture("agy_turn_end_stale_esc_to_cancel.txt")
     sm, provider = _replay_screen(data, chunk)
@@ -453,7 +453,7 @@ def test_recorded_turn_mid_flight_still_reads_processing():
     assert sm._detect_screen("t1", provider) == TerminalStatus.PROCESSING
 
 
-@pytest.mark.parametrize("chunk", [64, 4096])
+@pytest.mark.parametrize("chunk", [pytest.param(64, marks=pytest.mark.no_cover), 4096])
 def test_recorded_queued_message_frame_is_never_ready(chunk):
     """A message pasted into a working agy: "Sending to agent..." and the queue hint.
 
