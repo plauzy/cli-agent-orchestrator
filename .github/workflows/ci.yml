@@ -94,6 +94,8 @@ jobs:
           if [ "${{ matrix.python-version }}" = "3.12" ]; then
             trivy --version
           fi
+          echo "nproc=$(nproc)"
+          uv run python -c "import os, psutil; print('os.cpu_count', os.cpu_count(), 'psutil physical', psutil.cpu_count(logical=False))"
           # CI intentionally includes integration-marked tests except for the Kiro
           # provider test, which requires an authenticated external CLI.
           uv run pytest test/ examples/workflow/tests/ examples/skills/tests/ examples/remote/ec2/tests/ \
@@ -106,7 +108,7 @@ jobs:
             --cov-report=json \
             --cov-fail-under=80 \
             --cov-report=term-missing \
-            -n auto --dist loadgroup \
+            -n logical --dist loadgroup \
             --durations=25 \
             -v
         # `-n auto --dist loadgroup` (#1408): pytest-xdist runs the suite on one
