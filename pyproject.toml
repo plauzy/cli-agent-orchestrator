@@ -537,7 +537,7 @@ python_functions = "test_*"
 # `pytestmark` block in test/providers/test_kiro_cli_integration.py), so
 # selecting them locally collects-and-skips rather than trying to drive an
 # unauthenticated binary.
-addopts = "--cov=src --cov-branch --cov-report=term-missing -m 'not e2e'"
+addopts = "--cov=src --cov-branch --cov-report=term-missing -m 'not e2e and not slow'"
 
 # `--cov-branch` is COLLECTION ONLY, never a gate here (issue #1005). It makes
 # partially-taken branches visible in `term-missing` as `123->exit` / `123->130`,
