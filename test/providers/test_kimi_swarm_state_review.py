@@ -563,6 +563,7 @@ def test_restored_seen_swarm_can_finish_with_main_answer_outside_viewport(provid
     ],
 )
 @pytest.mark.parametrize("restored", [True, False], ids=["restored", "dispatched"])
+@pytest.mark.no_cover
 def test_chunked_submission_completes_after_monitor_crop(
     provider, backend, monkeypatch, state_buffer_max, echo_chunks, restored
 ):
@@ -605,6 +606,7 @@ def test_chunked_submission_completes_after_monitor_crop(
     ],
     ids=["fenced", "long-fence", "tool-result", "fenced-tool-result"],
 )
+@pytest.mark.no_cover
 def test_restored_chunked_submission_preserves_private_answer_ownership(
     provider, backend, monkeypatch, state_buffer_max, private_prefix, private_final, closer
 ):
@@ -639,6 +641,7 @@ def test_restored_progress_does_not_rescan_a_growing_generation(provider, monkey
 
 
 @pytest.mark.parametrize("fence", ["```", "````", "~~~", "~~~~"])
+@pytest.mark.no_cover
 def test_exact_stream_preserves_quoted_final_across_escape_and_buffer_cuts(
     provider, backend, monkeypatch, fence
 ):
