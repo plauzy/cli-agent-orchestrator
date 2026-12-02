@@ -56,11 +56,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     seed = getattr(config, "_cao_test_shuffle_seed", None)
     if seed is not None:
         random.Random(seed).shuffle(items)
-    # pytest-cov 7 still calls cov_controller.pause() for a no_cover test under
-    # --no-cov, where the controller is None; with coverage off the mark is moot.
-    if config.getoption("no_cov", default=False):
-        for item in items:
-            item.own_markers[:] = [m for m in item.own_markers if m.name != "no_cover"]
 
 
 def pytest_report_header(config: pytest.Config) -> str | None:
@@ -1187,3 +1182,10 @@ def fire_time_scans(monkeypatch):
     monkeypatch.setattr(flow_service.CronTrigger, "from_crontab", parse)
     monkeypatch.setattr(flow_service.CronTrigger, "get_next_fire_time", next_fire_time)
     return scans
+
+
+def pytest_itemcollected(item: pytest.Item) -> None:
+    # pytest-cov 7 still calls cov_controller.pause() for a no_cover test under
+    # --no-cov, where the controller is None; with coverage off the mark is moot.
+    if item.config.getoption("no_cov", default=False):
+        item.own_markers[:] = [m for m in item.own_markers if m.name != "no_cover"]
