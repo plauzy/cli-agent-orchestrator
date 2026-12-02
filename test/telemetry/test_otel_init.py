@@ -26,10 +26,14 @@ from cli_agent_orchestrator.telemetry import shutdown_telemetry
 
 @pytest.fixture(autouse=True)
 def _reset_provider():
-    """Ensure each test starts with no installed provider."""
+    """Ensure each test starts with no installed provider, and that a provider a
+    test installs is shut down rather than left exporting to the default OTLP
+    endpoint for the rest of the worker's session."""
     otel_module._provider = None
-    yield
-    otel_module._provider = None
+    otel_module._meter_provider = None
+    with patch("opentelemetry.metrics.set_meter_provider"):
+        yield
+    otel_module.shutdown_telemetry()
 
 
 class TestTelemetryDisabledByDefault:

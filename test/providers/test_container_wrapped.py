@@ -23,7 +23,7 @@ All backends and subprocesses are mocked — no Docker/Podman/tmux required.
 """
 
 import shlex
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -34,6 +34,7 @@ from cli_agent_orchestrator.models.agent_profile import (
 )
 from cli_agent_orchestrator.models.terminal import TerminalStatus
 from cli_agent_orchestrator.providers.claude_code import ClaudeCodeProvider
+from cli_agent_orchestrator.services.settings_service import get_server_settings
 
 # time.time() lives in base.py; pin it here to make the staleness window deterministic.
 _BASE_TIME = "cli_agent_orchestrator.providers.base.time.time"
@@ -255,7 +256,20 @@ async def test_wrapped_provider_lifecycle(
     provider = ClaudeCodeProvider("test-container-life", "sess", "win", "c")
 
     # 1) Launch succeeds and the per-profile 180s cap flows to every init wait.
-    result = await provider.initialize()
+    # A zero idle gap ends the startup-prompt loop once the trust dialog is
+    # answered, instead of sleeping out the real startup_prompt_handler_timeout.
+    settings = {**get_server_settings(), "startup_prompt_handler_timeout": 0}
+    with (
+        patch(
+            "cli_agent_orchestrator.providers.claude_code.get_server_settings",
+            return_value=settings,
+        ),
+        patch("cli_agent_orchestrator.providers.claude_code.asyncio.sleep", new=AsyncMock()),
+        # The Ink input-box settle gate has its own tests; this buffer never
+        # renders the box, so the real gate would poll out its 5s timeout.
+        patch.object(provider, "wait_until_input_ready", new=AsyncMock(return_value=True)),
+    ):
+        result = await provider.initialize()
     assert result is True
     assert provider._initialized is True
     assert mock_wait_shell.call_args.kwargs["timeout"] == 180
