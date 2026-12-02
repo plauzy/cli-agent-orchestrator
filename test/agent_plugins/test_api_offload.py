@@ -124,8 +124,13 @@ class TestBlockingWorkLeavesTheEventLoopThread:
             return real_warn(payload)
 
         monkeypatch.setattr("cli_agent_orchestrator.api.main._with_untrusted_warning", probe_warn)
-        offload_client.get("/plugins")
-        offload_client.delete("/plugins/demo")
+        # One client context keeps one event-loop thread alive across both
+        # requests. Without it each request runs on a fresh loop thread that
+        # exits afterwards, and Linux recycles a dead thread's ident, so the
+        # DELETE's worker thread could reuse the GET's loop-thread ident.
+        with offload_client:
+            offload_client.get("/plugins")
+            offload_client.delete("/plugins/demo")
 
         assert seen["work"] != loop_probe["loop"], "uninstall ran on the event loop thread"
 
