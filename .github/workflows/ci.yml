@@ -90,6 +90,7 @@ jobs:
         # installs Trivy, so only the 3.12 leg claims the "unit" gate.
         env:
           CAO_MUST_RUN: ${{ matrix.python-version == '3.12' && 'unit' || '' }}
+          PYTEST_ADDOPTS: ${{ matrix.python-version != '3.12' && '--no-cov' || '' }}
         run: |
           if [ "${{ matrix.python-version }}" = "3.12" ]; then
             trivy --version
@@ -148,6 +149,7 @@ jobs:
         run: make check-agent-plugin-links
 
       - name: Upload coverage to Codecov
+        if: matrix.python-version == '3.12'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           file: ./coverage.xml
