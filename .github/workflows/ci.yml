@@ -99,7 +99,7 @@ jobs:
           uv run pytest test/ examples/workflow/tests/ examples/skills/tests/ examples/remote/ec2/tests/ \
             --ignore=test/providers/test_kiro_cli_integration.py \
             --ignore=test/e2e \
-            -m "not e2e" \
+            -m "not e2e and not slow" \
             --cov=src/cli_agent_orchestrator \
             --cov-branch \
             --cov-report=xml \

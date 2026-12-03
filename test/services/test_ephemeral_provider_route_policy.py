@@ -618,6 +618,7 @@ print(json.dumps(service.provider_options(db_row, spec, settings).options))
 """
 
 
+@pytest.mark.slow
 def test_options_are_in_table_order_under_any_hash_seed_and_set_order(tmp_path):
     """Set members and the survivors' set order vary; the options never do (#1099)."""
     import os

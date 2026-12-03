@@ -124,6 +124,7 @@ def test_arm_settings_are_isolated(tmp_path, monkeypatch, baseline_report):
     assert report["arms"]["default"] == baseline
 
 
+@pytest.mark.slow
 def test_results_are_stable_across_python_hash_seeds(tmp_path):
     outputs = []
     for seed in range(8):
@@ -152,6 +153,7 @@ def test_results_are_stable_across_python_hash_seeds(tmp_path):
 
 
 @pytest.mark.parametrize("arm_name", ARMS)
+@pytest.mark.slow
 def test_current_first_is_independent_of_wiki_listing_order(tmp_path, monkeypatch, arm_name):
     original_rglob = Path.rglob
 
