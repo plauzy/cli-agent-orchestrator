@@ -14,7 +14,8 @@ set_env() {
   export UV_TOOL_DIR=$d/uv/tools UV_TOOL_BIN_DIR=$d/uv/bin
   export UV_CACHE_DIR=$REAL_UV_CACHE UV_PYTHON_INSTALL_DIR=$REAL_UV_PYTHON
   export CAO_API_PORT=9 CAO_AGENT_PLUGINS_ENABLED=1 TMUX_TMPDIR=$d/tmux
-  unset TMUX TMUX_PANE
+  # CAO_AGENTS_DIR overrides where `cao install` writes agents; left set, it points outside runs/.
+  unset TMUX TMUX_PANE CAO_AGENTS_DIR
   mkdir -p "$TMUX_TMPDIR" "$HOME" "$CAO_HOME_DIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 }
 
@@ -26,13 +27,14 @@ assert_env() {
   done
   [ "${CAO_API_PORT:-}" = 9 ] || { echo "ABORT: CAO_API_PORT=${CAO_API_PORT:-unset}" >&2; exit 2; }
   [ -z "${TMUX:-}${TMUX_PANE:-}" ] || { echo "ABORT: TMUX is set" >&2; exit 2; }
+  [ -z "${CAO_AGENTS_DIR:-}" ] || { echo "ABORT: CAO_AGENTS_DIR is set" >&2; exit 2; }
   [ "$HOME" != "$REAL_HOME" ] || { echo "ABORT: HOME is the real home" >&2; exit 2; }
 }
 
 # Fingerprint of the real install. Run with the real HOME.
 real_fingerprint() {
   local p
-  for p in "$REAL_HOME/.claude/skills" "$REAL_HOME/.kiro/agents" "$REAL_HOME/.kiro/settings/mcp.json" \
+  for p in "$REAL_HOME/.claude/skills" "$REAL_HOME/.kiro/skills" "$REAL_HOME/.kiro/agents" "$REAL_HOME/.kiro/settings/mcp.json" \
            "$REAL_HOME/.aws/cli-agent-orchestrator/skills" "$REAL_HOME/.aws/cli-agent-orchestrator/agent-plugins" \
            "$REAL_HOME/.local/share/uv/tools/cli-agent-orchestrator" "$REAL_HOME/.local/bin/cao"; do
     # __pycache__ is excluded: any cao process on the machine may write bytecode there.
@@ -115,34 +117,36 @@ claude_mcp_list_line() {
   grep "^$srv" "$out" | head -1 | tr -d '\r' || true
 }
 
-# Commands for an arm's timed step, one shell line each. $P is the package dir.
+# Commands for an arm's timed step, one shell line each. $P is the package dir, shell-quoted
+# because run_lines evals each line.
 arm_lines() {
-  local arm=$1 op=$2 P=$3 ch=$4
+  local arm=$1 op=$2 P B ch=$4
+  P=$(printf '%q' "$3"); B=$(printf '%q' "$BENCH")
   local k='$HOME/.kiro/settings/mcp.json'
   case "$arm/$op" in
     a/install)
-      echo "mkdir -p \"\$HOME/.claude/skills\" && cp -R \"$P\"/skills/. \"\$HOME/.claude/skills/\""
+      echo "mkdir -p \"\$HOME/.claude/skills\" && cp -R $P/skills/. \"\$HOME/.claude/skills/\""
       echo "claude mcp add --scope user $srv -- uvx --from $v_new cao-ops-mcp-server"
-      echo "mkdir -p \"\$HOME/.kiro/skills\" && cp -R \"$P\"/skills/. \"\$HOME/.kiro/skills/\""
+      echo "mkdir -p \"\$HOME/.kiro/skills\" && cp -R $P/skills/. \"\$HOME/.kiro/skills/\""
       echo "mkdir -p \"\$HOME/.kiro/settings\" && { [ -f \"$k\" ] || echo '{\"mcpServers\":{}}' >\"$k\"; } && jq '.mcpServers[\"$srv\"]={\"command\":\"uvx\",\"args\":[\"--from\",\"$v_new\",\"cao-ops-mcp-server\"]}' \"$k\" >\"$k.tmp\" && mv \"$k.tmp\" \"$k\""
       ;;
     a/update)
-      echo "cp -R \"$P\"/skills/$ch/. \"\$HOME/.claude/skills/$ch/\""
-      echo "cp -R \"$P\"/skills/$ch/. \"\$HOME/.kiro/skills/$ch/\""
+      echo "cp -R $P/skills/$ch/. \"\$HOME/.claude/skills/$ch/\""
+      echo "cp -R $P/skills/$ch/. \"\$HOME/.kiro/skills/$ch/\""
       ;;
     a/remove)
-      echo "for s in \"$P\"/skills/*/; do rm -rf \"\$HOME/.claude/skills/\$(basename \"\$s\")\"; done"
+      echo "for s in $P/skills/*/; do rm -rf \"\$HOME/.claude/skills/\$(basename \"\$s\")\"; done"
       echo "claude mcp remove --scope user $srv"
-      echo "for s in \"$P\"/skills/*/; do rm -rf \"\$HOME/.kiro/skills/\$(basename \"\$s\")\"; done"
+      echo "for s in $P/skills/*/; do rm -rf \"\$HOME/.kiro/skills/\$(basename \"\$s\")\"; done"
       echo "jq 'del(.mcpServers[\"$srv\"])' \"$k\" >\"$k.tmp\" && mv \"$k.tmp\" \"$k\""
       ;;
-    b/install|b/update) echo "bash \"$BENCH/arms/b.sh\" install \"$P\"" ;;
-    b/remove) echo "bash \"$BENCH/arms/b.sh\" remove \"$P\"" ;;
+    b/install|b/update) echo "bash $B/arms/b.sh install $P" ;;
+    b/remove) echo "bash $B/arms/b.sh remove $P" ;;
     c/install)
-      echo "cao plugin add \"$P\""
+      echo "cao plugin add $P"
       echo "cao install developer --provider kiro_cli"
       ;;
-    c/update) echo "cao plugin add --force \"$P\"" ;;
+    c/update) echo "cao plugin add --force $P" ;;
     c/remove) echo "cao plugin remove cao --yes" ;;
   esac
 }
@@ -155,7 +159,7 @@ run_lines() {
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     n=$((n+1))
-    eval "$line" >>"$log" 2>&1; rc=$?
+    eval "$line" </dev/null >>"$log" 2>&1; rc=$?
     echo "[rc=$rc] $line" >>"$log"
     [ $rc -eq 0 ] || f=$((f+1))
   done <<EOF
@@ -173,7 +177,7 @@ seed_conflict() {
     printf -- '---\nname: cao-agent-routing\ndescription: Local hand-written skill that shares a name with a package skill.\n---\n\nLocal content.\n' >"$s/cao-agent-routing/SKILL.md"
     printf 'local notes\n' >"$s/cao-agent-routing/notes.md"
   done
-  claude mcp add --scope user $srv -- uvx --from $v_old cao-ops-mcp-server >/dev/null 2>&1
+  claude mcp add --scope user $srv -- uvx --from $v_old cao-ops-mcp-server >/dev/null 2>&1 || return 1
   mkdir -p "$HOME/.kiro/settings" "$HOME/.kiro/agents"
   printf '{"mcpServers":{"%s":{"command":"uvx","args":["--from","%s","cao-ops-mcp-server"]}}}\n' "$srv" "$v_old" >"$HOME/.kiro/settings/mcp.json"
   printf '{"name":"developer","description":"Hand-written Kiro agent.","prompt":"You are a developer.","tools":["*"],"resources":[]}\n' >"$HOME/.kiro/agents/developer.json"

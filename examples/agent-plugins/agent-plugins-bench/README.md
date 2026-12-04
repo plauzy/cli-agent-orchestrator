@@ -18,11 +18,11 @@ From a CAO checkout:
 BENCH_PKG="$PWD/agent-plugin/cao" bash examples/agent-plugins/agent-plugins-bench/bench.sh
 ```
 
-It writes `results.md`, `results.jsonl`, `env.md` and a `runs/` directory next to `bench.sh`, and rewrites `SHA256SUMS`. The `.gitignore` here keeps the results out of git.
+It deletes the previous run's outputs, then writes `results.md`, `results.jsonl`, `env.md` and a `runs/` directory next to `bench.sh`, and rewrites `SHA256SUMS`. `BENCH_UV_REPS` (default 3) sets how many cold and warm CAO installs it times. The `.gitignore` here keeps the results out of git.
 
 ## What it isolates
 
-Every run sets `HOME`, `CAO_HOME_DIR`, `CLAUDE_CONFIG_DIR`, the XDG directories, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` and `TMUX_TMPDIR` under `runs/`, unsets `TMUX` and `TMUX_PANE`, and points `CAO_API_PORT` at port 9, so no command can reach a real CAO server. It checks this before each step. It fingerprints your real Claude Code, Kiro and CAO installs before and after, and if they changed it writes `INTERFERENCE.txt` and exits 3. A `cao` process already running on the machine can trip that check.
+Every run sets `HOME`, `CAO_HOME_DIR`, `CLAUDE_CONFIG_DIR`, the XDG directories, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` and `TMUX_TMPDIR` under `runs/`, unsets `TMUX`, `TMUX_PANE` and `CAO_AGENTS_DIR`, and points `CAO_API_PORT` at port 9, so no command can reach a real CAO server. It checks this before each step, and it stops with exit 4 if an untimed setup step fails. It fingerprints your real Claude Code, Kiro (agents, skills and MCP settings) and CAO installs before and after, and if they changed it writes `INTERFERENCE.txt` and exits 3. A `cao` process already running on the machine can trip that check.
 
 The uv cache and uv's Python directory stay shared with your machine.
 
@@ -37,8 +37,7 @@ It calls no model. It does use the network: it installs `cli-agent-orchestrator[
 
 ## Limits
 
-- This is a frozen record behind the blog post's timing table. No CI job runs it, and it is not maintained against later CAO releases. The versions are pinned: the CAO install is 2.5.5, and the conflict leg pins the MCP entry to 2.5.4.
-- Known gaps, kept so the scripts match the run (sha256 starting `e258acff5f52`) and to be fixed in a follow-up: a new run does not delete an earlier run's `results.md`, `env.md` or `INTERFERENCE.txt`; the fingerprint does not cover `~/.kiro/skills`, which arms a and b write; `BENCH_UV_REPS` is unused; a timed command can read the rest of the command list from stdin (`run_lines` in `arms/lib.sh`); a failed untimed setup step is not checked before timing; `arm_lines` writes the checkout path unescaped into commands that `run_lines` evals, so a path with a double quote, `$` or backtick breaks or changes them; and `set_env` leaves the caller's `CAO_AGENTS_DIR` in effect, so with it exported arm c's `cao install` writes `developer.json` there instead of under `runs/`, and the fingerprint covers only `~/.kiro/agents`.
+- The blog post's timing table came from these scripts as of `<MERGE_SHA>` (`bench.sh` sha256 starting `e258acff5f52`); that commit is the frozen record. This version fixes the seven gaps listed there: stale outputs from an earlier run, the fingerprint missing `~/.kiro/skills`, the unused `BENCH_UV_REPS`, timed commands reading the command list from stdin, unchecked setup steps, unquoted checkout paths in eval'd commands, and an inherited `CAO_AGENTS_DIR`. Its timings have not been re-run. It is not maintained against later CAO releases: the CAO install is pinned to 2.5.5, and the conflict leg pins the MCP entry to 2.5.4.
 - "Matches" is a content-hash check of files on disk, not proof that a CLI loaded a skill. Claude Code gets arm c's skills only when CAO launches a session, so arm c shows no Claude Code match.
 - `SHA256SUMS` covers `bench.sh` and everything in `arms/`. Adding a file to `arms/` changes it.
 

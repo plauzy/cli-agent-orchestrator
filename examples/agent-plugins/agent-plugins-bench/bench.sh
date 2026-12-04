@@ -14,6 +14,7 @@ REPS=${BENCH_UV_REPS:-3}
 . "$BENCH/arms/lib.sh"
 
 rm -rf "$RUNS"; mkdir -p "$RUNS"
+rm -f "$BENCH/results.md" "$BENCH/env.md" "$BENCH/INTERFERENCE.txt"
 OUT=$BENCH/results.jsonl; : >"$OUT"
 UVOUT=$RUNS/uv-install.jsonl; : >"$UVOUT"
 FP_BEFORE=$(real_fingerprint)
@@ -33,7 +34,9 @@ set_env "$RUNS/overhead"; assert_env
 OH=""; for i in 1 2 3 4 5; do OH="$OH $(echo ':' | run_lines /dev/null | cut -d' ' -f1)"; done
 
 # CAO install timing (not counted in legs). Cold = fresh UV_CACHE_DIR; warm = the shared uv cache.
-for mode in prime cold cold cold warm warm warm; do
+MODES=prime; i=0; while [ $i -lt "$REPS" ]; do MODES="$MODES cold"; i=$((i+1)); done
+i=0; while [ $i -lt "$REPS" ]; do MODES="$MODES warm"; i=$((i+1)); done
+for mode in $MODES; do
   d=$RUNS/uvinstall-$mode-$RANDOM; set_env "$d"; assert_env
   [ "$mode" = cold ] && export UV_CACHE_DIR=$d/uvcache
   t0=$(now_ms); uv tool install --quiet 'cli-agent-orchestrator[agui]==2.5.5' >"$d/log.txt" 2>&1; rc=$?; t1=$(now_ms)
@@ -53,8 +56,9 @@ for leg in fresh update remove conflict; do
     log=$d/commands.log; : >"$log"
     # Pre-state (untimed).
     case $leg in
-      update|remove) arm_lines "$arm" install "$PKG" "$CHANGED" | run_lines "$d/setup.log" >/dev/null ;;
-      conflict) seed_conflict ;;
+      update|remove) set -- $(arm_lines "$arm" install "$PKG" "$CHANGED" | run_lines "$d/setup.log")
+        [ "$3" = 0 ] || { echo "ABORT: $3 setup command(s) failed, see $d/setup.log" >&2; exit 4; } ;;
+      conflict) seed_conflict || { echo "ABORT: conflict setup failed in $d" >&2; exit 4; } ;;
     esac
     case $leg in fresh|conflict) op=install; P=$PKG ;; update) op=update; P=$PKG2 ;; remove) op=remove; P=$PKG ;; esac
     snapshot >"$d/before.tsv"
