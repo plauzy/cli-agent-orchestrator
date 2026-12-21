@@ -134,10 +134,27 @@ build or a missing frontend build degrades gracefully (logged, never fatal).
   kind, applies a scope pre-check, and routes to a real Backplane HTTP endpoint.
 
 Tools whose `visibility` omits `"model"` (`cao_fetch_history`, `subscribe_events`,
-`submit_command`) are left out of `tools/list`, and `tools/call` rejects them as
-unknown tools for every client, including MCP App hosts. FastMCP 3 applied this
-filter itself; FastMCP 4 leaves it to the host and agent CLIs do not apply it, so
-`register_app_tools` adds a middleware that keeps it.
+`submit_command`) are left out of `tools/list`, so the model does not see them.
+`tools/call` still accepts them: an MCP App view's calls reach the server through
+its host as ordinary `tools/call` requests, and the server cannot tell them from a
+model's. Under SEP-1865 the host is responsible for not letting the model call an
+app-only tool. A client that ignores `visibility` could still call one by name.
+`cao_fetch_history` and `subscribe_events` only read. `submit_command` is the one
+mutation, and it is guarded in two ways:
+
+- A CAO terminal (a caller with `CAO_TERMINAL_ID` set) is refused `submit_command`
+  with an error, before any request to `cao-server`. The command path sends no
+  `caller_id` and applies none of a terminal's delegation limits, so an agent must
+  use `assign`, `handoff` or `send_message` instead. An unbound caller, the
+  operator's MCP host where views run, can call it.
+- The scope pre-check narrows a call only in IdP mode with a reduced-scope machine
+  token. With auth off (the default) or in local-token mode it grants the full scope
+  set and blocks nothing; the `cao-server` HTTP boundary is the real enforcement
+  when auth is on.
+
+FastMCP 3 hid app-only tools from the list itself; FastMCP 4 leaves that to the host
+and agent CLIs do not apply it, so `register_app_tools` adds a middleware that keeps
+the list filter.
 
 Each rendering tool carries a `_meta.ui` annotation. The **spec-standard** tool
 fields are `resourceUri` + `visibility`; the spec-standard *resource* fields are a

@@ -1945,9 +1945,10 @@ def _install_allowlist_middleware(server: Any) -> None:
     the tool name alone -- the ops policy is the surface that needs the call's
     arguments.
 
-    Registered AFTER the MCP Apps surface so an app-only tool is reported as
-    unknown by its own filter rather than as unauthorized by this one — the
-    existence of a hidden tool is not something to leak through an authz error.
+    Registered AFTER the MCP Apps surface so the gate also covers the tools it
+    registers. An app-only tool is out of ``tools/list`` but callable (#1841),
+    so a bound terminal whose allowlist omits ``@cao-mcp-server`` is refused it
+    here like any other CAO tool.
 
     The inline ``_tool_denied_reason`` calls in the delegation tools are left in
     place. They are redundant with this middleware over MCP but are NOT dead:

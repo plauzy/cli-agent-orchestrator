@@ -788,10 +788,13 @@ def test_register_app_tools_enabled_sets_visibility(monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.asyncio
 async def test_real_server_hides_app_only_tools(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A real FastMCP server does not list or run app-only tools, as on FastMCP 3."""
+    """A real FastMCP server does not list app-only tools, as on FastMCP 3.
+
+    ``tools/call`` is open to them so an MCP App view can reach them (#1841);
+    ``test_app_only_tools_call.py`` covers that path.
+    """
 
     from fastmcp import Client, FastMCP
-    from fastmcp.exceptions import ToolError
 
     monkeypatch.setenv("CAO_MCP_APPS_ENABLED", "true")
     fake = _FakeMCP()
@@ -809,9 +812,6 @@ async def test_real_server_hides_app_only_tools(monkeypatch: pytest.MonkeyPatch)
         listed = {tool.name for tool in await client.list_tools()}
         assert set(fake.registered) - app_only <= listed
         assert listed.isdisjoint(app_only)
-        for name in sorted(app_only):
-            with pytest.raises(ToolError, match="Unknown tool"):
-                await client.call_tool(name, {})
 
 
 # ---------------------------------------------------------------------------

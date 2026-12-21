@@ -53,6 +53,7 @@ from cli_agent_orchestrator.security.auth import (
     get_scopes_for_local_token,
     local_auth_misconfig_error,
 )
+from cli_agent_orchestrator.security.mcp_tool_gate import caller_is_bound
 from cli_agent_orchestrator.services.config_service import ConfigService
 from cli_agent_orchestrator.services.event_primitives import normalize_kind
 from cli_agent_orchestrator.services.ui_state_service import (
@@ -382,6 +383,8 @@ def _submit_command_impl(kind: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     The single mutation choke point: every state-changing UI
     gesture flows through here. The flow is
 
+    0. **refuse a CAO terminal** (``caller_is_bound()``): only the operator's own
+       MCP host, where views run, may use this path (#1841);
     1. **classify** the ``kind`` as standard / lifecycle / destructive (unknown
        kinds are rejected with ``{"success": False, ...}``);
     2. **scope pre-check** — destructive kinds require ``cao:admin``, standard and
@@ -392,6 +395,24 @@ def _submit_command_impl(kind: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     4. **route** the authorized command over HTTP to the real FastAPI mutation
        endpoint (HTTP-only boundary).
     """
+
+    # A bound terminal is refused outright. Opening ``tools/call`` (#1841) lets
+    # an agent CLI call this tool by name, and the allowlist gate passes any
+    # terminal holding ``@cao-mcp-server``. This path sends no ``caller_id`` and
+    # runs no target-binding check, and the scope pre-check below is the full
+    # set with auth off or in local-token mode, so a bound caller would
+    # otherwise reach past its delegation ceiling. An unbound caller is the
+    # operator's MCP host, where MCP App views run. Checked first, so no HTTP
+    # call happens for a bound caller.
+    if caller_is_bound():
+        return {
+            "success": False,
+            "error": (
+                "submit_command is not available to a CAO terminal: it is the "
+                "operator console's command path and applies none of a terminal's "
+                "delegation limits. Use the assign, handoff or send_message tools."
+            ),
+        }
 
     required = _classify_kind(kind)
     if required is None:
@@ -582,28 +603,35 @@ def _route_command(kind: str, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _hide_app_only_tools(mcp: Any, names: frozenset[str]) -> None:
-    """Keep app-only tools out of ``tools/list`` and ``tools/call``.
+    """Keep app-only tools out of ``tools/list``; leave ``tools/call`` open.
 
-    FastMCP 3 did this itself. FastMCP 4 lists app-only tools and leaves the
-    filter to the host, but the agent CLIs that load cao-mcp-server do not
-    filter by ``visibility``.
+    FastMCP 3 hid app-only tools from the list itself. FastMCP 4 lists them and
+    leaves the filter to the host, but the agent CLIs that load cao-mcp-server do
+    not filter by ``visibility``, so the model would see them.
+
+    ``tools/call`` is not filtered. An MCP App view's calls arrive through its
+    host as ordinary ``tools/call`` requests the server cannot tell apart from a
+    model's, so refusing them breaks the view (#1841). SEP-1865 makes the host
+    responsible for not letting the model call an app-only tool. A client that
+    ignores ``visibility`` can still call one by name:
+
+    * ``cao_fetch_history`` and ``subscribe_events`` only read.
+    * ``submit_command`` is the one mutation. Its real guard is that a CAO
+      terminal (``caller_is_bound()``) is refused it; an unbound caller, the
+      operator's MCP host, can call it. Its scope pre-check narrows a call only
+      in IdP mode with a reduced-scope token, and passes everything with auth off
+      or in local-token mode.
     """
 
     add_middleware = getattr(mcp, "add_middleware", None)
     if not names or not callable(add_middleware):
         return
 
-    from fastmcp.exceptions import NotFoundError
     from fastmcp.server.middleware import Middleware
 
     class _AppOnlyToolFilter(Middleware):
         async def on_list_tools(self, context: Any, call_next: Any) -> Any:
             return [tool for tool in await call_next(context) if tool.name not in names]
-
-        async def on_call_tool(self, context: Any, call_next: Any) -> Any:
-            if context.message.name in names:
-                raise NotFoundError(f"Unknown tool: {context.message.name!r}")
-            return await call_next(context)
 
     add_middleware(_AppOnlyToolFilter())
 
