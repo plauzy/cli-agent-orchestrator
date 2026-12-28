@@ -174,7 +174,7 @@ from cli_agent_orchestrator.providers.kiro_v3_schema import (
 )
 from cli_agent_orchestrator.providers.kiro_workspace import check_kiro_helper_workspace
 from cli_agent_orchestrator.providers.manager import ProviderManager, provider_manager
-from cli_agent_orchestrator.services import ephemeral_service, worktree_service
+from cli_agent_orchestrator.services import ephemeral_service, needs_you_record, worktree_service
 from cli_agent_orchestrator.services.elastic_worker_gateway import (
     elastic_worker_gateway_headers,
 )
@@ -7765,6 +7765,7 @@ def dispatch_input(
     """
     # Set just before the backend's send call: a failure before it typed nothing.
     sending = False
+    send_note: Optional[datetime] = None
     try:
         metadata = get_terminal_metadata(terminal_id)
         if not metadata:
@@ -7908,6 +7909,10 @@ def dispatch_input(
         # A provider that assumes PROCESSING on dispatch is marked first: a poll right after
         # notify_input_sent re-checks that PROCESSING with the provider, which must already
         # wait for this message's turn, not read the last turn's answer as COMPLETED.
+        #
+        # Noted first of all: marking PROCESSING can close the needs-you record of the question
+        # this message answers, and the record says whether CAO sent the answer (#1768).
+        send_note = needs_you_record.note_send(terminal_id)
         mark_first = False
         if provider is not None and provider.assume_processing_on_dispatch is True:
             mark_first = True
@@ -8009,6 +8014,7 @@ def dispatch_input(
             submit_delay=submit_delay,
             pre_write_hook=_resample_dispatch_boundary,
         )
+        send_note = None  # sent: a later failure in this function must not take the note back
 
         update_last_active(terminal_id)
         logger.info(f"Sent input to terminal: {terminal_id}")
@@ -8044,6 +8050,8 @@ def dispatch_input(
         return dispatch_boundary
 
     except Exception as e:
+        if send_note is not None:
+            needs_you_record.drop_send(terminal_id, send_note)
         # ERROR, except for a pane-check hold whose episode was already logged
         # at ERROR once (#896): the inbox retries it for as long as the dialog
         # stays open.
@@ -8102,7 +8110,8 @@ def send_special_key(terminal_id: str, key: str) -> bool:
         # processing cycle that must be allowed to push past any latched
         # ready status.
         status_monitor.notify_input_sent(terminal_id)
-        get_backend().send_special_key(metadata["tmux_session"], metadata["tmux_window"], key)
+        with needs_you_record.sending(terminal_id, key):
+            get_backend().send_special_key(metadata["tmux_session"], metadata["tmux_window"], key)
 
         update_last_active(terminal_id)
         logger.info(f"Sent special key '{key}' to terminal: {terminal_id}")
